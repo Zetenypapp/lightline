@@ -25,6 +25,7 @@ pub struct Live {
     decay: f32,
     onset: Vec<f32>,
     trimmed: usize, // frames dropped from the front
+    period: f64,    // last beat length in frames (0 = none yet)
     pub an: Analysis,
 }
 
@@ -49,6 +50,7 @@ impl Live {
             decay: (-1.0 / (8.0 * fps as f32)).exp(), // forget a loud moment over ~8 s
             onset: vec![],
             trimmed: 0,
+            period: 0.0,
             an: Analysis { bpm: 120.0, beats: vec![], downbeats: vec![], fps, lag: (N / 2) as f64 / srf, bands: vec![], spec: vec![], lead: vec![], sections: vec![] },
         }
     }
@@ -128,7 +130,8 @@ impl Live {
         }
         let start = self.onset.len().saturating_sub(w);
         let on = analysis::normalize(&self.onset[start..]);
-        let period = analysis::tempo(&on, fps);
+        let period = steady(self.period, analysis::tempo(&on, fps));
+        self.period = period;
         let frames = analysis::track(&on, period);
         let t_of = |f: usize| ((self.trimmed + start + f) * HOP + N / 2) as f64 / (fps * HOP as f64);
         let mut beats: Vec<f64> = frames.into_iter().map(t_of).collect();
@@ -146,8 +149,28 @@ impl Live {
     }
 }
 
+/// The new beat length, kept in step with the last one: half or double of it (the usual
+/// tempo mix-up, 91 vs 182 BPM) snaps back to the old speed, and small wobbles are smoothed out.
+fn steady(prev: f64, new: f64) -> f64 {
+    if prev <= 0.0 {
+        return new;
+    }
+    let new = [1.0, 0.5, 2.0].into_iter().map(|k| new * k).find(|p| (p / prev - 1.0).abs() < 0.08).unwrap_or(new);
+    if (new / prev - 1.0).abs() < 0.06 { prev * 0.8 + new * 0.2 } else { new }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tempo_stays_put() {
+        use super::steady;
+        assert_eq!(steady(0.0, 30.0), 30.0);
+        assert!((steady(30.0, 15.0) - 30.0).abs() < 0.01, "double speed snaps back");
+        assert!((steady(30.0, 60.0) - 30.0).abs() < 0.01, "half speed snaps back");
+        assert!((steady(30.0, 31.0) - 30.2).abs() < 0.01, "small wobble smoothed");
+        assert_eq!(steady(30.0, 40.0), 40.0, "a real change goes through");
+    }
+
     #[test]
     fn follows_a_click_track() {
         // 120 BPM clicks at 48 kHz for 10 s, fed in small chunks like an audio callback.
