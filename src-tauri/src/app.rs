@@ -2220,6 +2220,9 @@ impl App {
                 self.sc_mut().tracks.push(Track { name: format!("Track {n}"), segs: 15, from: 0, dev: None, muted: false, locked: false, clips: vec![] });
             }
             ui.checkbox(&mut self.snap, "Snap to beat");
+            ui.label(RichText::new("⌨").color(MUTED)).on_hover_text(
+                "Space  play / pause\nCtrl+Z / Ctrl+Y  undo / redo\nCtrl+C / Ctrl+V  copy / paste a clip\nDelete  remove the selected clip\nS  split the selected clip at the playhead\nCtrl+G / Ctrl+Shift+G  group / ungroup\nDouble-click a compound clip  open it, Esc  back\nCtrl+click  select several clips\nCtrl+scroll  zoom\nHold F  flash, B  blackout",
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
                 if ui.button("Fit").clicked() {
