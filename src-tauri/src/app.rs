@@ -453,6 +453,7 @@ impl App {
         }
         if self.dirty {
             self.dirty = false;
+            self.thumbs.clear(); // a colour change keeps the cache key; redraw the Home strips
             if let Err(e) = scene::save_scenes(&self.scenes) {
                 self.status = format!("Save failed: {e}");
             }
