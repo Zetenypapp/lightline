@@ -1216,7 +1216,7 @@ impl App {
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Scenes").color(MUTED).strong());
-                    ui.add(egui::TextEdit::singleline(&mut self.scene_filter).hint_text("Search scenes").desired_width(220.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.scene_filter).hint_text("🔍 Search scenes").background_color(PANEL2).desired_width(220.0));
                 });
                 let words: Vec<String> = self.scene_filter.to_lowercase().split_whitespace().map(String::from).collect();
                 let shown: Vec<usize> = (0..self.scenes.len()).filter(|&i| {
