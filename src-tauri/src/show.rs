@@ -91,6 +91,8 @@ pub fn build(an: &Analysis, len: f64, lights: &[(String, String, usize)], o: Opt
     let mut out = vec![];
     for (li, (name, id, segs)) in lights.iter().enumerate() {
         let (one, dot) = (*segs == 1, *segs >= 20);
+        // One colour at ~10 a second (ceiling lights): a smooth loudness fade, not zone or position effects.
+        let rfx = |f: &'static str| if one { "Energy" } else { f };
         let lk = if o.same { 0 } else { li as u64 + 1 };
         let (mut acc, mut react, mut base) = (vec![], vec![], vec![]);
         for (pi, &(a, b, part)) in parts.iter().enumerate() {
@@ -109,7 +111,7 @@ pub fn build(an: &Analysis, len: f64, lights: &[(String, String, usize)], o: Opt
             match part {
                 Part::Intro | Part::Break => {
                     base.push(Clip { bri: 55.0, speed: 0.5 * base_speed, fin: if part == Part::Intro { (b - a).min(3.0) } else { 0.0 }, ..clip(if pi % 2 == 0 { "Wave" } else { "Lava lamp" }, a, b, main, deep) });
-                    react.push(clip(pick(&quiet_react, 999), a, b, alt, main));
+                    react.push(clip(rfx(pick(&quiet_react, 999)), a, b, alt, main));
                     if dot && !beat {
                         acc.push(clip("Lead", a, b, WHITE, alt));
                     }
@@ -119,7 +121,7 @@ pub fn build(an: &Analysis, len: f64, lights: &[(String, String, usize)], o: Opt
                     if dot && melody {
                         acc.push(clip("Lead", a + 0.4, b, WHITE, alt));
                     }
-                    react.push(Clip { bri: if chill { 70.0 } else { 100.0 }, ..clip(pick(&verse_react, 999), a, b, if vocals { alt } else { hot }, main) });
+                    react.push(Clip { bri: if chill { 70.0 } else { 100.0 }, ..clip(rfx(pick(&verse_react, 999)), a, b, if vocals { alt } else { hot }, main) });
                     for (i, (x, y)) in bars_in(a, b, verse_every).into_iter().enumerate() {
                         let (c1, c2) = if swap(i) { (alt, deep) } else { (main, deep) };
                         base.push(if one { clip("Solid", x, y, deep, BLACK) } else { Clip { bri: 75.0, speed: base_speed, rev: swap(i + 100), ..clip(pick(&verse_pool, i), x, y, c1, c2) } });
@@ -135,7 +137,7 @@ pub fn build(an: &Analysis, len: f64, lights: &[(String, String, usize)], o: Opt
                     if dot && !beat {
                         acc.push(clip("Lead", a + 0.5, b, WHITE, hot));
                     }
-                    react.push(clip("Full band", a, b, hot, alt));
+                    react.push(clip(rfx("Full band"), a, b, hot, alt));
                     for (i, (x, y)) in bars_in(a, b, chorus_every).into_iter().enumerate() {
                         let (c1, c2) = if swap(i) { (hot, main) } else { (alt, hot) };
                         base.push(if one { clip("Alternate", x, y, hot, alt) } else { Clip { speed: base_speed, rev: swap(i + 100), ..clip(pick(&chorus_pool, i), x, y, c1, c2) } });
@@ -193,6 +195,8 @@ mod tests {
         assert!(flat(&t[0]).iter().any(|c| c.fx == "Strobe" && c.start == 48.0), "stop gets a strobe");
         assert!(flat(&t[0]).iter().any(|c| c.fx == "Lead"), "strip gets the lead dot");
         assert!(!flat(&t[3]).iter().any(|c| c.fx == "Lead"), "1-segment light doesn't");
+        assert!(flat(&t[4]).iter().all(|c| c.fx == "Energy"), "1-segment light reacts with a smooth fade");
+        assert!(flat(&t[1]).iter().any(|c| c.fx == "Full band"), "strip gets Full band in the chorus");
         assert!(flat(&t[2]).windows(2).all(|w| w[0].start + w[0].len <= w[1].start + 1e-9), "base clips don't overlap");
     }
 
