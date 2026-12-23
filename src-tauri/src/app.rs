@@ -1061,7 +1061,8 @@ impl eframe::App for App {
             Page::React => self.react(ui),
         }
         // Undo history: one step per finished edit (not per frame of a drag).
-        if !ctx.input(|i| i.pointer.any_down()) && self.scenes != self.committed {
+        // Edits only come from input, so frames without any skip the (big) comparison.
+        if ctx.input(|i| !i.events.is_empty() && !i.pointer.any_down()) && self.scenes != self.committed {
             self.undo.push(step(&self.committed, &self.scenes));
             self.committed = self.scenes.clone();
             if self.undo.len() > 100 {
