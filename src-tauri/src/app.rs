@@ -108,6 +108,22 @@ struct Follow {
 }
 
 /// Reacting to whatever the PC is playing.
+/// One undo step: how many scenes there were, and only the ones that differ from now.
+type Step = (usize, Vec<(usize, Scene)>);
+
+/// The step that turns `now` back into `then`.
+fn step(then: &[Scene], now: &[Scene]) -> Step {
+    (then.len(), then.iter().enumerate().filter(|(i, s)| now.get(*i) != Some(*s)).map(|(i, s)| (i, s.clone())).collect())
+}
+
+fn apply(now: &[Scene], (len, changed): Step) -> Vec<Scene> {
+    let mut v: Vec<Scene> = now.iter().take(len).cloned().collect();
+    for (i, s) in changed {
+        if i < v.len() { v[i] = s } else { v.push(s) } // past the end: every index is in the step, in order
+    }
+    v
+}
+
 struct LiveIn {
     _stream: cpal::Stream,
     buf: Arc<std::sync::Mutex<Vec<f32>>>,
@@ -154,8 +170,8 @@ pub struct App {
     diag: crate::diag::State,
     no_save: bool,
     drag: Option<Drag>,
-    undo: Vec<Vec<Scene>>,
-    redo: Vec<Vec<Scene>>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
     committed: Vec<Scene>, // scenes as of the last finished edit
     clip_board: Option<Clip>,
     flash: bool,
@@ -821,8 +837,10 @@ impl App {
     /// Ctrl+Z (back = true) / Ctrl+Y.
     fn history(&mut self, back: bool) {
         let (from, to) = if back { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
-        let Some(s) = from.pop() else { return };
-        to.push(std::mem::replace(&mut self.scenes, s));
+        let Some(st) = from.pop() else { return };
+        let back = apply(&self.scenes, st);
+        to.push(step(&self.scenes, &back));
+        self.scenes = back;
         self.committed = self.scenes.clone();
         self.cur = self.cur.min(self.scenes.len().saturating_sub(1));
         self.ti = self.ti.min(self.sc().tracks.len().saturating_sub(1));
@@ -1017,7 +1035,8 @@ impl eframe::App for App {
         }
         // Undo history: one step per finished edit (not per frame of a drag).
         if !ctx.input(|i| i.pointer.any_down()) && self.scenes != self.committed {
-            self.undo.push(std::mem::replace(&mut self.committed, self.scenes.clone()));
+            self.undo.push(step(&self.committed, &self.scenes));
+            self.committed = self.scenes.clone();
             if self.undo.len() > 100 {
                 self.undo.remove(0);
             }
@@ -2720,4 +2739,18 @@ fn style(ctx: &egui::Context) {
         s.spacing.button_padding = Vec2::new(14.0, 7.0);
         s.spacing.interact_size.y = 32.0;
     });
+}
+
+#[test]
+fn undo_steps_round_trip() {
+    let sc = |n: &str| Scene { name: n.into(), len: 1.0, bpm: 120.0, audio: None, tracks: vec![] };
+    let a = vec![sc("a"), sc("b"), sc("c")];
+    for b in [vec![sc("a"), sc("B"), sc("c")], vec![sc("a")], vec![sc("a"), sc("b"), sc("c"), sc("d")], vec![sc("b"), sc("c")]] {
+        let st = step(&a, &b);
+        assert!(st.1.len() <= 3);
+        let back = apply(&b, st);
+        assert!(back == a, "undo restores");
+        assert!(apply(&back, step(&b, &back)) == b, "redo restores");
+    }
+    assert_eq!(step(&a, &[sc("a"), sc("B"), sc("c")]).1.len(), 1, "only the changed scene is kept");
 }
