@@ -37,6 +37,18 @@ fn icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result {
+    // A crash leaves its reason in crash.log (there's no console to print it to).
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Ok(d) = std::env::var("APPDATA") {
+            use std::io::Write;
+            let path = std::path::Path::new(&d).join("com.lightline.app").join("crash.log");
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(f, "{info}\n{}", std::backtrace::Backtrace::force_capture());
+            }
+        }
+        default(info);
+    }));
     let player = audio::Player::start();
     let lights = lights::Lights::start(player.clone());
     let mut vp = egui::ViewportBuilder::default().with_title("Lightline").with_inner_size([1280.0, 820.0]).with_min_inner_size([960.0, 640.0]).with_icon(icon());
