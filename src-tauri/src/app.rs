@@ -260,6 +260,14 @@ impl App {
         app.check_update(&cc.egui_ctx);
         app.scan(&cc.egui_ctx);
         app.ensure_audio(&cc.egui_ctx);
+        // Test runs (LIGHTLINE_SHOT=editor:3, react, live...): open that page, and never save.
+        if let Ok(shot) = std::env::var("LIGHTLINE_SHOT") {
+            app.no_save = true;
+            let (page, n) = shot.split_once(':').unwrap_or((&shot, "0"));
+            let page = match page { "editor" => Page::Editor, "live" => Page::Live, "react" => Page::React, _ => Page::Home };
+            let i = n.parse::<usize>().unwrap_or(1).saturating_sub(1).min(app.scenes.len().saturating_sub(1));
+            app.open(&cc.egui_ctx, i, page);
+        }
         app
     }
 
@@ -1348,14 +1356,19 @@ impl App {
                 });
             });
             card_at(ui, prev, |ui| {
-                let h = (ui.available_height() - 50.0).max(60.0);
-                Frame::new().fill(STAGE_BG).corner_radius(8).inner_margin(18).show(ui, |ui| {
-                    ui.set_min_size(Vec2::new(ui.available_width(), h - 36.0));
-                    let big = self.sc().tracks.len() <= 4;
-                    self.stage(ui, big, h - 36.0);
+                // The play bar keeps its own strip at the bottom; the stage gets the rest and is clipped to it.
+                let r = ui.available_rect_before_wrap();
+                let (stage_r, bar_r) = (Rect::from_min_max(r.min, Pos2::new(r.right(), r.bottom() - 42.0)), Rect::from_min_max(Pos2::new(r.left(), r.bottom() - 34.0), r.max));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(stage_r), |ui| {
+                    ui.set_clip_rect(stage_r.intersect(ui.clip_rect()));
+                    Frame::new().fill(STAGE_BG).corner_radius(8).inner_margin(18).show(ui, |ui| {
+                        let h = (stage_r.height() - 36.0).max(40.0);
+                        ui.set_min_size(Vec2::new(ui.available_width(), h));
+                        let big = self.sc().tracks.len() <= 4;
+                        self.stage(ui, big, h);
+                    });
                 });
-                ui.add_space(8.0);
-                ui.horizontal(|ui| self.transport(ui));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(bar_r).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| self.transport(ui));
             });
             card_at(ui, insp, |ui| {
                 egui::ScrollArea::vertical().id_salt("insp").auto_shrink(false).show(ui, |ui| {
@@ -1896,25 +1909,26 @@ impl App {
         if rows.is_empty() {
             ui.label(RichText::new("No tracks yet.").color(MUTED));
         }
-        // Rows shrink so every track fits in the space given.
+        // Every track gets an equal slice of the space given, so they always fit.
+        let area = Rect::from_min_size(ui.available_rect_before_wrap().min, Vec2::new(ui.available_width(), max_h));
+        ui.allocate_rect(area, Sense::hover());
         let per = max_h / rows.len().max(1) as f32;
-        let (h, gap) = if big { ((per - 44.0).clamp(8.0, 40.0), 18.0) } else { ((per - 16.0).clamp(8.0, 22.0), 14.0) };
-        let used = rows.len() as f32 * (h + gap + if big { 26.0 } else { 0.0 });
-        ui.add_space(((max_h - used) / 2.0).max(0.0));
+        let big = big && per >= 56.0; // too many lights for a name above each bar: one line each
+        let p = ui.painter().clone();
         for (i, (name, cols)) in rows.iter().enumerate() {
             let cols = if self.playing { self.pv.step(&i.to_string(), cols, ms, self.settings.smooth) } else { cols.clone() };
+            let row = Rect::from_min_size(Pos2::new(area.left(), area.top() + i as f32 * per), Vec2::new(area.width(), per));
+            let font = egui::FontId::proportional(if per < 20.0 { 11.0 } else { 13.0 });
             if big {
-                ui.label(RichText::new(name).color(MUTED));
-                let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::hover());
-                segments(ui, r, &cols, k, 5.0);
+                p.text(row.left_top(), egui::Align2::LEFT_TOP, name, font, MUTED);
+                let h = (per - 30.0).clamp(6.0, 40.0);
+                segments(ui, Rect::from_min_size(row.left_top() + Vec2::new(0.0, 22.0), Vec2::new(row.width(), h)), &cols, k, 5.0);
             } else {
-                ui.horizontal(|ui| {
-                    ui.add_sized([150.0, h], egui::Label::new(RichText::new(name).color(MUTED)).truncate());
-                    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::hover());
-                    segments(ui, r, &cols, k, 4.0);
-                });
+                let label = Rect::from_min_size(row.left_top(), Vec2::new(150.0, per));
+                p.with_clip_rect(label).text(label.left_center(), egui::Align2::LEFT_CENTER, name, font, MUTED);
+                let h = (per * 0.7).min(22.0);
+                segments(ui, Rect::from_center_size(Pos2::new((label.right() + 8.0 + row.right()) / 2.0, row.center().y), Vec2::new(row.right() - label.right() - 8.0, h)), &cols, k, 4.0);
             }
-            ui.add_space(gap);
         }
     }
 
@@ -2664,7 +2678,7 @@ fn segments(ui: &Ui, r: Rect, cols: &[Option<Rgb>], k: f32, gap: f32) {
     let w = ((r.width() - gap * (n - 1.0)) / n).max(0.5);
     for (i, c) in cols.iter().enumerate() {
         let s = Rect::from_min_size(Pos2::new(r.left() + i as f32 * (w + gap), r.top()), Vec2::new(w, r.height()));
-        let fill = c.map_or(Color32::from_rgb(0x1b, 0x1d, 0x26), |c| {
+        let fill = c.map_or(PANEL2, |c| {
             let [r, g, b] = to_u8(c.map(|v| v * k));
             Color32::from_rgb(r, g, b)
         });
