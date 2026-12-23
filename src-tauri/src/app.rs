@@ -1262,7 +1262,7 @@ impl App {
                             let cols = self.thumbs.entry(key).or_insert_with(|| overview(s, 48)).clone();
                             let (r, _) = ui.allocate_exact_size(Vec2::new(226.0, 70.0), Sense::hover());
                             ui.painter().rect_filled(r, 10, BG);
-                            segments(ui, r.shrink(10.0), &cols, 1.0, 4.0);
+                            segments(ui, r.shrink(10.0), &cols, 1.0, 0.0);
                             let info = format!("{} tracks · {}", s.tracks.len(), fmt(s.len));
                             let mut name = s.name.clone();
                             if ui.add(egui::TextEdit::singleline(&mut name).font(egui::TextStyle::Body).frame(Frame::NONE).desired_width(220.0)).changed() {
@@ -2805,7 +2805,8 @@ fn segments(ui: &Ui, r: Rect, cols: &[Option<Rgb>], k: f32, gap: f32) {
             let [r, g, b] = to_u8(c.map(|v| v * k));
             Color32::from_rgb(r, g, b)
         });
-        ui.painter().rect_filled(s, (w.min(r.height()) / 3.0).min(6.0) as u8, fill);
+        let round = if gap > 0.0 { (w.min(r.height()) / 3.0).min(6.0) as u8 } else { 0 }; // no gap = one band
+        ui.painter().rect_filled(s.expand2(Vec2::new(if gap > 0.0 { 0.0 } else { 0.5 }, 0.0)), round, fill);
     }
 }
 
