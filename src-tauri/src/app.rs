@@ -277,9 +277,13 @@ impl App {
         if let Ok(shot) = std::env::var("LIGHTLINE_SHOT") {
             app.no_save = true;
             let (page, n) = shot.split_once(':').unwrap_or((&shot, "0"));
-            let page = match page { "editor" => Page::Editor, "live" => Page::Live, "react" => Page::React, _ => Page::Home };
+            let listen = page == "listen";
+            let page = match page { "editor" => Page::Editor, "live" => Page::Live, "react" | "listen" => Page::React, _ => Page::Home };
             let i = n.parse::<usize>().unwrap_or(1).saturating_sub(1).min(app.scenes.len().saturating_sub(1));
             app.open(&cc.egui_ctx, i, page);
+            if listen {
+                app.start_live();
+            }
         }
         app
     }
@@ -390,8 +394,8 @@ impl App {
             match r {
                 Ok(d) => {
                     self.devices = d;
-                    if !self.playing {
-                        // Free lights left in real-time mode by a crash or a lost packet.
+                    if !self.playing && std::env::var_os("LIGHTLINE_SHOT").is_none() {
+                        // Free lights left in real-time mode by a crash or a lost packet (not in test runs).
                         let ips: Vec<String> = self.devices.iter().map(|d| d.ip.clone()).collect();
                         std::thread::spawn(move || lights::set_mode(&ips, false));
                     }

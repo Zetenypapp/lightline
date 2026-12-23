@@ -112,6 +112,11 @@ impl Lights {
     }
 
     fn tick(&self, player: &Player, epoch: Instant) {
+        // Test runs (LIGHTLINE_SHOT) never touch the real lights.
+        static DRY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *DRY.get_or_init(|| std::env::var_os("LIGHTLINE_SHOT").is_some()) {
+            return;
+        }
         let mut s = self.st.lock().unwrap();
         let Some((at, since, audio)) = s.play else { return };
         let t = if audio {
