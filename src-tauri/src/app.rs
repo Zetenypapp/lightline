@@ -276,7 +276,11 @@ impl App {
         // Test runs (LIGHTLINE_SHOT=editor:3, react, live...): open that page, and never save.
         if let Ok(shot) = std::env::var("LIGHTLINE_SHOT") {
             app.no_save = true;
-            let (page, n) = shot.split_once(':').unwrap_or((&shot, "0"));
+            let mut parts = shot.split(':');
+            let (page, n, tab) = (parts.next().unwrap_or(""), parts.next().unwrap_or("0"), parts.next().unwrap_or(""));
+            if let Some(&(t, _, _)) = TABS.iter().find(|(_, _, name)| name.eq_ignore_ascii_case(tab)) {
+                app.tab = t;
+            }
             let listen = page == "listen";
             let page = match page { "editor" => Page::Editor, "live" => Page::Live, "react" | "listen" => Page::React, _ => Page::Home };
             let i = n.parse::<usize>().unwrap_or(1).saturating_sub(1).min(app.scenes.len().saturating_sub(1));
@@ -1497,8 +1501,13 @@ impl App {
     fn fx_tiles(&mut self, ui: &mut Ui, reactive: bool) {
         ui.label(RichText::new(if reactive { "Follow the music: kicks, vocals, bass, drops..." } else { "Patterns timed to the beat" }).color(MUTED).small());
         ui.add_space(4.0);
-        let cx = Ctx { an: None, bpm: 120.0 };
-        let t = self.epoch.elapsed().as_secs_f64();
+        // With the scene's song analysed, the tiles play along to an 8 s loop of its first chorus.
+        let an = self.an.clone();
+        let cx = Ctx { an: an.as_deref(), bpm: an.as_ref().map_or(120.0, |a| a.bpm) };
+        let loop_t = self.epoch.elapsed().as_secs_f64() % 8.0;
+        let t = an.as_ref().map_or(self.epoch.elapsed().as_secs_f64(), |a| {
+            a.sections.iter().find(|s| s.1 == crate::analysis::Part::Chorus).map_or(30.0, |s| s.0) + loop_t
+        });
         ui.ctx().request_repaint_after(Duration::from_millis(50));
         let mut add = None;
         let list: Vec<&'static str> = EFFECTS.iter().copied().filter(|f| fx::REACTIVE.contains(f) == reactive).collect();
