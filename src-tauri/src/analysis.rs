@@ -60,6 +60,30 @@ impl Part {
 
 /// Splits a song into parts by bar: no beat at the start/end = intro/outro, a short stop in the beat = gap,
 /// a long one = break, the loudest bars (bass + mids + highs) = chorus, the rest = verse.
+/// Real verses and choruses last 4+ bars: the shortest shorter run takes its neighbour's part, until none is left.
+fn merge_short(part: &mut [Part]) {
+    let cv = |p: Part| p == Part::Chorus || p == Part::Verse;
+    loop {
+        let mut runs: Vec<(usize, usize)> = vec![];
+        let mut i = 0;
+        while i < part.len() {
+            let j = (i..part.len()).find(|&j| part[j] != part[i]).unwrap_or(part.len());
+            runs.push((i, j));
+            i = j;
+        }
+        let short = (0..runs.len())
+            .filter(|&k| cv(part[runs[k].0]) && runs[k].1 - runs[k].0 < 4)
+            .filter_map(|k| {
+                let prev = k.checked_sub(1).map(|p| part[runs[p].0]).filter(|&p| cv(p));
+                let next = runs.get(k + 1).map(|r| part[r.0]).filter(|&p| cv(p));
+                prev.or(next).map(|to| (runs[k].1 - runs[k].0, k, to))
+            })
+            .min_by_key(|&(len, k, _)| (len, k));
+        let Some((_, k, to)) = short else { break };
+        part[runs[k].0..runs[k].1].fill(to);
+    }
+}
+
 pub fn sections(beats: &[f64], downbeats: &[f64], bands: &[u8], fps: f64, lag: f64) -> Vec<(f64, Part)> {
     let bars: Vec<f64> = if downbeats.len() >= 2 { downbeats.to_vec() } else { beats.iter().step_by(4).copied().collect() };
     let n = bands.len() / 3;
@@ -92,6 +116,7 @@ pub fn sections(beats: &[f64], downbeats: &[f64], bands: &[u8], fps: f64, lag: f
         let (c, t) = w.fold((0, 0), |(c, t), j| (c + raw[j] as usize, t + 1));
         if c * 2 > t { Part::Chorus } else { Part::Verse }
     }).collect();
+    merge_short(&mut part);
     // Breaks of 1-2 bars are stops in the beat.
     let mut i = 0;
     while i < part.len() {
@@ -386,4 +411,12 @@ fn beat_report() {
         let down = if a.downbeats.iter().any(|d| (d - w[0]).abs() < 0.01) { "|" } else { " " };
         println!("{down}{:6.2}  bass {:3.0} (hit {:3})  mid {:3.0}  high {:3.0}  lead {:3.0}", w[0], avg(0), peak(0), avg(1), avg(2), lead);
     }
+}
+
+#[test]
+fn short_verse_chorus_runs_merge() {
+    use Part::*;
+    let mut p = vec![Intro, Verse, Verse, Verse, Verse, Chorus, Verse, Verse, Verse, Chorus, Chorus, Chorus, Chorus, Chorus, Break, Break, Verse, Chorus, Chorus, Chorus, Chorus];
+    merge_short(&mut p);
+    assert_eq!(p, vec![Intro, Verse, Verse, Verse, Verse, Verse, Verse, Verse, Verse, Chorus, Chorus, Chorus, Chorus, Chorus, Break, Break, Chorus, Chorus, Chorus, Chorus, Chorus]);
 }
