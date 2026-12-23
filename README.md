@@ -12,8 +12,8 @@ Native Windows app written in Rust: a single ~7 MB `.exe`, no browser engine, no
 - **Compound clips:** group clips into one block (Ctrl+G) and double-click it to edit what's inside, so a whole show stays readable.
 - **Your own colour sets and presets:** save colour sets and finished clips in the library and drag them back in.
 - **Music sync:** import an MP3/M4A. Lightline finds the tempo, every beat and bar, and the song's parts (intro, verse, chorus, stops, outro), shown above the timeline.
-- **61 effects in two groups:**
-  - **Reacts to the music (30):** Full band (kick, snare, voice and hi-hats each get their own part of the strip), Visualizer, Spectrum, EQ bars, Kick, Kick chase, Ripple, Fireworks, Lightning, Bouncing ball, Pitch trail, Tug of war, Voice, Lead (follows the melody), Drop countdown, Heat and more.
+- **62 effects in two groups:**
+  - **Reacts to the music (31):** Full band (kick, snare, voice and hi-hats each get their own part of the strip), Echo (every hit ripples out from the middle), Visualizer, Spectrum, EQ bars, Kick, Kick chase, Ripple, Fireworks, Lightning, Bouncing ball, Pitch trail, Tug of war, Voice, Lead (follows the melody), Drop countdown, Heat and more.
   - **Patterns on the beat (31):** Chase, Comet, Scanner, Converge, Stack, Riser, Plasma, Aurora, Meteor shower, Ping-pong, Colour wipe, Lava lamp, DNA, Strobe, Rainbow and more.
 - **Per-clip controls:** two colours or a colour list, brightness, speed, reverse, fades, mirror, repeat, "reacts to" (kick/bass/vocals/highs) and crossfade/wipe transitions.
 - **Layers:** several tracks can drive one light; the higher track wins, and its dark parts let the tracks below show through.
