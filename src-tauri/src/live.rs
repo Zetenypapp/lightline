@@ -130,7 +130,7 @@ impl Live {
         }
         let start = self.onset.len().saturating_sub(w);
         let on = analysis::normalize(&self.onset[start..]);
-        let period = steady(self.period, analysis::tempo(&on, fps));
+        let period = steady(self.period, slower_if_fast(&on, fps, analysis::tempo(&on, fps)));
         self.period = period;
         let frames = analysis::track(&on, period);
         let t_of = |f: usize| ((self.trimmed + start + f) * HOP + N / 2) as f64 / (fps * HOP as f64);
@@ -149,6 +149,17 @@ impl Live {
     }
 }
 
+/// Over 150 BPM, a beat twice as long that repeats just as strongly is usually the real one
+/// (hi-hats on every half beat make 91 BPM look like 182).
+fn slower_if_fast(on: &[f32], fps: f64, period: f64) -> f64 {
+    let ac = |lag: usize| -> f64 {
+        let n = on.len().saturating_sub(lag).max(1);
+        (0..on.len().saturating_sub(lag)).map(|i| (on[i] * on[i + lag]) as f64).sum::<f64>() / n as f64
+    };
+    let (p, p2) = (period.round() as usize, (period * 2.0).round() as usize);
+    if 60.0 * fps / period > 150.0 && p2 < on.len() / 2 && ac(p2) >= 0.8 * ac(p) { period * 2.0 } else { period }
+}
+
 /// The new beat length, kept in step with the last one: half or double of it (the usual
 /// tempo mix-up, 91 vs 182 BPM) snaps back to the old speed, and small wobbles are smoothed out.
 fn steady(prev: f64, new: f64) -> f64 {
@@ -161,6 +172,15 @@ fn steady(prev: f64, new: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fast_tempo_halves_when_the_long_beat_is_as_strong() {
+        // A hit every 31 frames (182 BPM at 94 fps), every other one a bit louder: really 91 BPM.
+        let on: Vec<f32> = (0..800).map(|i| if i % 31 == 0 { if i % 62 == 0 { 1.0 } else { 0.8 } } else { 0.0 }).collect();
+        assert_eq!(super::slower_if_fast(&on, 93.75, 31.0), 62.0);
+        // 120 BPM is never touched.
+        assert_eq!(super::slower_if_fast(&on, 93.75, 47.0), 47.0);
+    }
+
     #[test]
     fn tempo_stays_put() {
         use super::steady;
