@@ -124,12 +124,21 @@ fn apply(now: &[Scene], (len, changed): Step) -> Vec<Scene> {
     v
 }
 
+/// PC audio being listened to. The analysis runs on its own thread (every ~8 ms, straight to the
+/// lights), so it keeps its pace when the window is minimised and the UI ticks only 10 times a second.
 struct LiveIn {
     _stream: cpal::Stream,
     buf: Arc<std::sync::Mutex<Vec<f32>>>,
-    live: crate::live::Live,
-    an: Arc<Analysis>,
+    latest: Arc<std::sync::Mutex<Arc<Analysis>>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    an: Arc<Analysis>, // the window's copy, for the preview
     t0: Instant,
+}
+
+impl std::ops::Drop for LiveIn {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 const LIVE_LOOKS: [&str; 11] = ["Full band", "Visualizer", "Spectrum", "Ripple", "Kick", "Bass VU", "Meter", "Hi-hats", "Glitch", "Snare", "Voice"];
@@ -470,9 +479,27 @@ impl App {
         let buf = Arc::new(std::sync::Mutex::new(vec![]));
         match audio::capture(buf.clone()) {
             Ok((stream, rate)) => {
-                let live = crate::live::Live::new(rate);
+                let mut live = crate::live::Live::new(rate);
                 let an = Arc::new(live.an.clone());
-                self.live_in = Some(LiveIn { _stream: stream, buf, live, an, t0: Instant::now() });
+                let latest = Arc::new(std::sync::Mutex::new(an.clone()));
+                let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let (b, l, st, lights) = (buf.clone(), latest.clone(), stop.clone(), self.lights.clone());
+                std::thread::spawn(move || {
+                    while !st.load(std::sync::atomic::Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(8));
+                        let samples = std::mem::take(&mut *b.lock().unwrap());
+                        if samples.is_empty() {
+                            continue;
+                        }
+                        live.push(&samples);
+                        let an = Arc::new(live.an.clone());
+                        *l.lock().unwrap() = an.clone();
+                        if !st.load(std::sync::atomic::Ordering::Relaxed) {
+                            lights.set_an(an);
+                        }
+                    }
+                });
+                self.live_in = Some(LiveIn { _stream: stream, buf, latest, stop, an, t0: Instant::now() });
                 self.lights.set_show(self.show());
                 self.lights.play(0.0, false);
             }
@@ -561,11 +588,7 @@ impl App {
     /// Feeds new PC audio into the live analysis and the lights.
     fn tick_live(&mut self, ctx: &egui::Context) {
         let Some(l) = self.live_in.as_mut() else { return };
-        let samples = std::mem::take(&mut *l.buf.lock().unwrap());
-        if !samples.is_empty() {
-            l.live.push(&samples);
-            l.an = Arc::new(l.live.an.clone());
-        }
+        l.an = l.latest.lock().unwrap().clone();
         self.lights.set_show(self.show());
         ctx.request_repaint_after(Duration::from_millis(16));
     }

@@ -83,6 +83,11 @@ impl Lights {
         self.st.lock().unwrap().show = show;
     }
 
+    /// New live analysis for the show that is playing (PC audio).
+    pub fn set_an(&self, an: Arc<crate::analysis::Analysis>) {
+        self.st.lock().unwrap().show.an = Some(an);
+    }
+
     pub fn play(&self, at: f64, audio: bool) {
         let mut s = self.st.lock().unwrap();
         s.play = Some((at, Instant::now(), audio));
