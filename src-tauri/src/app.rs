@@ -1691,11 +1691,29 @@ impl App {
             return;
         };
         let len = self.sc().len;
-        let (lines, drops) = insights(&an, len);
+        let (lines, drops, energy) = insights(&an, len);
         ui.add_space(8.0);
         ui.label(RichText::new("What's in it").color(MUTED).strong());
         for l in &lines {
             ui.label(format!("• {l}"));
+        }
+        if !energy.is_empty() {
+            // Loudness per bar, coloured by part: build-ups, drops and breaks at a glance. Click to jump.
+            ui.add_space(6.0);
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
+            ui.painter().rect_filled(r, 6, PANEL2);
+            let x_of = |t: f64| r.left() + (t / len.max(1e-6)) as f32 * r.width();
+            for (k, &(t0, v)) in energy.iter().enumerate() {
+                let t1 = energy.get(k + 1).map_or(len, |e| e.0);
+                let part = an.sections.iter().rev().find(|s| s.0 <= t0 + 1e-6).map_or(crate::analysis::Part::Intro, |s| s.1);
+                let bar = Rect::from_min_max(Pos2::new(x_of(t0) + 0.5, r.bottom() - 4.0 - (r.height() - 8.0) * v as f32), Pos2::new(x_of(t1) - 0.5, r.bottom() - 4.0));
+                ui.painter().rect_filled(bar, 1, part_colour(part));
+            }
+            ui.painter().vline(x_of(self.t), r.y_range(), Stroke::new(1.5, PLAYHEAD));
+            if let Some(p) = resp.interact_pointer_pos().filter(|_| resp.clicked()) {
+                let t = ((p.x - r.left()) / r.width()) as f64 * len;
+                self.seek(t.clamp(0.0, len));
+            }
         }
         ui.add_space(8.0);
         ui.label(RichText::new("Parts (click to jump)").color(MUTED).strong());
@@ -2665,10 +2683,11 @@ fn draw_clip(p: &egui::Painter, r: Rect, c: &Clip, picked: bool, x_of: impl Fn(f
 }
 
 /// Plain-words facts about the song, and where the big drops are.
-fn insights(an: &Analysis, len: f64) -> (Vec<String>, Vec<f64>) {
+/// Plain-language facts about the song, the drops, and loudness per bar (bar start, 0..1).
+fn insights(an: &Analysis, len: f64) -> (Vec<String>, Vec<f64>, Vec<(f64, f64)>) {
     let nf = an.bands.len() / 3;
     if nf == 0 || an.downbeats.len() < 3 {
-        return (vec![], vec![]);
+        return (vec![], vec![], vec![]);
     }
     let fr = |t: f64| (((t - an.lag) * an.fps).max(0.0) as usize).min(nf);
     let avg = |a: f64, b: f64, f: &dyn Fn(usize) -> f64| {
@@ -2705,19 +2724,28 @@ fn insights(an: &Analysis, len: f64) -> (Vec<String>, Vec<f64>) {
     }
     out.push(if drops.is_empty() { "No big drops".into() } else { format!("Big drops at {}", drops.iter().map(|d| fmt(*d)).collect::<Vec<_>>().join(", ")) });
 
-    // Vocals: bars clearly above the song's average in the vocal range.
+    // Vocals: runs of 2+ bars clearly above the song's average in the vocal range.
     let v: Vec<f64> = bars.windows(2).map(|w| avg(w[0], w[1], &voice)).collect();
     let vm = v.iter().sum::<f64>() / v.len() as f64;
-    let sung: Vec<usize> = (0..v.len()).filter(|&k| vm > 0.0 && v[k] > vm * 1.15).collect();
-    if let (Some(&a), Some(&b)) = (sung.first(), sung.last()) {
-        out.push(format!("Vocals strongest from {} to {}", fmt(bars[a]), fmt(bars[b + 1])));
+    let mut runs: Vec<(usize, usize)> = vec![];
+    for k in (0..v.len()).filter(|&k| vm > 0.0 && v[k] > vm * 1.15) {
+        match runs.last_mut() {
+            Some(r) if r.1 + 1 >= k => r.1 = k, // a one-bar gap doesn't split a run
+            _ => runs.push((k, k)),
+        }
+    }
+    runs.retain(|r| r.1 > r.0);
+    if !runs.is_empty() {
+        let shown: Vec<String> = runs.iter().take(4).map(|&(a, b)| format!("{}–{}", fmt(bars[a]), fmt(bars[b + 1]))).collect();
+        out.push(format!("Vocals stand out at {}{}", shown.join(", "), if runs.len() > 4 { " and more" } else { "" }));
     }
     let third = e.len() / 3;
     if third > 0 {
         let (a, b) = (e[..third].iter().sum::<f64>(), e[e.len() - third..].iter().sum::<f64>());
         out.push(if b > a * 1.2 { "Builds up: louder towards the end".into() } else if a > b * 1.2 { "Winds down: quieter towards the end".into() } else { "About as loud all the way through".into() });
     }
-    (out, drops)
+    let top = e.iter().cloned().fold(1e-9, f64::max);
+    (out, drops, bars.iter().zip(&e).map(|(&b, &v)| (b, v / top)).collect())
 }
 
 fn to_u8(c: Rgb) -> [u8; 3] {
