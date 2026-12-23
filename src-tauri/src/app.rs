@@ -180,6 +180,7 @@ pub struct App {
     multi: Vec<usize>,              // more selected clips, on the selected clip's row (Ctrl+click)
     fit_to: Option<(f64, f64)>,     // zoom the timeline to this (start, length) next frame
     confirm_del: Option<usize>, // scene waiting for a second click on Delete
+    thumbs: std::collections::HashMap<(String, usize, u64), Vec<Option<Rgb>>>, // Home: scene overviews
     live_in: Option<LiveIn>,
     ended: bool, // the scene just played to its end
     follow: Option<Follow>,
@@ -245,6 +246,7 @@ impl App {
             multi: vec![],
             fit_to: None,
             confirm_del: None,
+            thumbs: Default::default(),
             live_in: None,
             ended: false,
             follow: None,
@@ -1197,7 +1199,11 @@ impl App {
                         let i = item - 1;
                         card(ui, |ui| {
                             let s = &self.scenes[i];
-                            let cols = s.tracks.first().map(|tr| fx::track_colors(tr, s.len / 3.0, &Ctx { an: None, bpm: s.bpm })).unwrap_or_default();
+                            let key = (s.name.clone(), s.tracks.iter().map(|t| t.clips.len()).sum(), s.len.to_bits());
+                            if self.thumbs.len() > 200 {
+                                self.thumbs.clear();
+                            }
+                            let cols = self.thumbs.entry(key).or_insert_with(|| overview(s, 48)).clone();
                             let (r, _) = ui.allocate_exact_size(Vec2::new(226.0, 70.0), Sense::hover());
                             ui.painter().rect_filled(r, 10, BG);
                             segments(ui, r.shrink(10.0), &cols, 1.0, 4.0);
@@ -2627,6 +2633,31 @@ fn fmt(s: f64) -> String {
 }
 
 /// A row of segments filling `r`; empty segments are dim.
+/// The whole scene at a glance: n stripes over time, each the colour of what plays then (all lights mixed).
+fn overview(s: &Scene, n: usize) -> Vec<Option<Rgb>> {
+    fn add(clips: &[Clip], t: f64, sum: &mut [f32; 4]) {
+        for c in clips.iter().filter(|c| t >= c.start && t < c.start + c.len) {
+            if c.fx == scene::COMPOUND {
+                add(&c.inner, t, sum);
+            } else {
+                let w = (c.bri / 100.0) as f32;
+                for k in 0..3 {
+                    sum[k] += (c.col[k] as f32 * 0.6 + c.col2[k] as f32 * 0.4) * w;
+                }
+                sum[3] += w;
+            }
+        }
+    }
+    (0..n).map(|k| {
+        let t = (k as f64 + 0.5) / n as f64 * s.len;
+        let mut sum = [0.0; 4];
+        for tr in s.tracks.iter().filter(|t| !t.muted) {
+            add(&tr.clips, t, &mut sum);
+        }
+        (sum[3] > 0.0).then(|| [sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]])
+    }).collect()
+}
+
 fn segments(ui: &Ui, r: Rect, cols: &[Option<Rgb>], k: f32, gap: f32) {
     let n = cols.len().max(1) as f32;
     let gap = gap.min(r.width() / n * 0.3);
