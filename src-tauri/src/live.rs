@@ -25,7 +25,7 @@ pub struct Live {
     decay: f32,
     onset: Vec<f32>,
     trimmed: usize, // frames dropped from the front
-    period: f64,    // last beat length in frames (0 = none yet)
+    periods: Vec<f64>, // the last few beat lengths found, in frames
     pub an: Analysis,
 }
 
@@ -50,7 +50,7 @@ impl Live {
             decay: (-1.0 / (8.0 * fps as f32)).exp(), // forget a loud moment over ~8 s
             onset: vec![],
             trimmed: 0,
-            period: 0.0,
+            periods: vec![],
             an: Analysis { bpm: 120.0, beats: vec![], downbeats: vec![], fps, lag: (N / 2) as f64 / srf, bands: vec![], spec: vec![], lead: vec![], sections: vec![] },
         }
     }
@@ -130,8 +130,7 @@ impl Live {
         }
         let start = self.onset.len().saturating_sub(w);
         let on = analysis::normalize(&self.onset[start..]);
-        let period = steady(self.period, slower_if_fast(&on, fps, analysis::tempo(&on, fps)));
-        self.period = period;
+        let period = steady(&mut self.periods, slower_if_fast(&on, fps, analysis::tempo(&on, fps)));
         let frames = analysis::track(&on, period);
         let t_of = |f: usize| ((self.trimmed + start + f) * HOP + N / 2) as f64 / (fps * HOP as f64);
         let mut beats: Vec<f64> = frames.into_iter().map(t_of).collect();
@@ -160,14 +159,27 @@ fn slower_if_fast(on: &[f32], fps: f64, period: f64) -> f64 {
     if 60.0 * fps / period > 150.0 && p2 < on.len() / 2 && ac(p2) >= 0.8 * ac(p) { period * 2.0 } else { period }
 }
 
-/// The new beat length, kept in step with the last one: half or double of it (the usual
-/// tempo mix-up, 91 vs 182 BPM) snaps back to the old speed, and small wobbles are smoothed out.
-fn steady(prev: f64, new: f64) -> f64 {
-    if prev <= 0.0 {
-        return new;
+/// The beat length to use: each new estimate is first put in the same octave as the current one (half or double
+/// is the usual mix-up, 91 vs 182 BPM), then the median of the last 8 (4 s) is taken: one-off jumps are ignored,
+/// nothing drifts, and a real tempo change comes through after about 2 s.
+fn steady(hist: &mut Vec<f64>, new: f64) -> f64 {
+    let median = |h: &[f64]| {
+        let mut v = h.to_vec();
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let new = match hist.is_empty() {
+        true => new,
+        false => {
+            let cur = median(hist);
+            [1.0, 0.5, 2.0].into_iter().map(|k| new * k).find(|p| (p / cur - 1.0).abs() < 0.08).unwrap_or(new)
+        }
+    };
+    hist.push(new);
+    if hist.len() > 8 {
+        hist.remove(0);
     }
-    let new = [1.0, 0.5, 2.0].into_iter().map(|k| new * k).find(|p| (p / prev - 1.0).abs() < 0.08).unwrap_or(new);
-    if (new / prev - 1.0).abs() < 0.06 { prev * 0.8 + new * 0.2 } else { new }
+    median(hist)
 }
 
 #[cfg(test)]
@@ -184,11 +196,18 @@ mod tests {
     #[test]
     fn tempo_stays_put() {
         use super::steady;
-        assert_eq!(steady(0.0, 30.0), 30.0);
-        assert!((steady(30.0, 15.0) - 30.0).abs() < 0.01, "double speed snaps back");
-        assert!((steady(30.0, 60.0) - 30.0).abs() < 0.01, "half speed snaps back");
-        assert!((steady(30.0, 31.0) - 30.2).abs() < 0.01, "small wobble smoothed");
-        assert_eq!(steady(30.0, 40.0), 40.0, "a real change goes through");
+        let mut h = vec![];
+        assert_eq!(steady(&mut h, 30.0), 30.0);
+        assert_eq!(steady(&mut h, 15.0), 30.0, "double speed snaps back");
+        assert_eq!(steady(&mut h, 60.0), 30.0, "half speed snaps back");
+        for p in [31.0, 29.5, 30.5, 30.0] {
+            steady(&mut h, p);
+        }
+        assert_eq!(steady(&mut h, 40.0), 30.0, "a one-off jump is ignored");
+        for _ in 0..3 {
+            steady(&mut h, 40.0);
+        }
+        assert_eq!(steady(&mut h, 40.0), 40.0, "a real change comes through");
     }
 
     #[test]
@@ -208,5 +227,21 @@ mod tests {
         }
         assert!((l.an.bpm - 120.0).abs() < 3.0, "bpm {}", l.an.bpm);
         assert!(!l.an.bands.is_empty() && l.an.bands.len() / 3 == l.an.spec.len() / super::SPEC);
+    }
+}
+
+/// Listens to the PC for 30 s and prints the live BPM every 2 s: cargo test live_tempo_check -- --ignored --nocapture
+#[test]
+#[ignore]
+fn live_tempo_check() {
+    let buf = Arc::new(std::sync::Mutex::new(vec![]));
+    let (_s, rate) = crate::audio::capture(buf.clone()).unwrap();
+    let mut l = Live::new(rate);
+    for k in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        l.push(&std::mem::take(&mut *buf.lock().unwrap()));
+        if k % 20 == 19 {
+            println!("{:>3} s  {} BPM", (k + 1) / 10, l.an.bpm);
+        }
     }
 }
