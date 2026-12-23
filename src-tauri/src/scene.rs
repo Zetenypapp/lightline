@@ -208,7 +208,15 @@ fn save<T: Serialize>(name: &str, v: &T) -> Result<(), String> {
 
 pub fn load_scenes() -> Result<Option<Vec<Scene>>, String> { load("scenes.json") }
 pub fn save_scenes(s: &[Scene]) -> Result<(), String> { save("scenes.json", &s) }
-pub fn load_settings() -> Settings { load("settings.json").ok().flatten().unwrap_or_default() }
+pub fn load_settings() -> Settings {
+    load("settings.json").unwrap_or_else(|_| {
+        // Unreadable: keep it as settings.bad.json instead of overwriting it with the defaults.
+        if let Ok(d) = dir() {
+            let _ = std::fs::rename(d.join("settings.json"), d.join("settings.bad.json"));
+        }
+        None
+    }).unwrap_or_default()
+}
 pub fn save_settings(s: &Settings) -> Result<(), String> { save("settings.json", s) }
 
 pub struct Model {
