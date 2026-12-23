@@ -262,3 +262,4 @@ mod tests {
         assert_eq!((m["H61F6"].name, m["H615A"].segs), ("Strip Light 2 Pro", 1));
     }
 }
+

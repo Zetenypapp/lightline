@@ -1104,7 +1104,10 @@ impl eframe::App for App {
             }
             self.redo.clear();
         }
-        self.save(false);
+        // Writing the 2.5 MB file takes ~15 ms: not mid-drag, where it would stutter.
+        if !ctx.input(|i| i.pointer.any_down()) {
+            self.save(false);
+        }
     }
 
 
