@@ -132,7 +132,7 @@ struct LiveIn {
     t0: Instant,
 }
 
-const LIVE_LOOKS: [&str; 10] = ["Visualizer", "Spectrum", "Ripple", "Kick", "Bass VU", "Meter", "Hi-hats", "Glitch", "Snare", "Voice"];
+const LIVE_LOOKS: [&str; 11] = ["Full band", "Visualizer", "Spectrum", "Ripple", "Kick", "Bass VU", "Meter", "Hi-hats", "Glitch", "Snare", "Voice"];
 
 pub struct App {
     player: Arc<Player>,
@@ -257,6 +257,8 @@ impl App {
             build_opts: show::Opts::default(),
         };
         app.committed = app.scenes.clone();
+        app.live_fx = LIVE_LOOKS.iter().position(|l| *l == app.settings.live_look).unwrap_or(0);
+        app.live_pal = app.settings.live_pal.min(show::PALETTES.len());
         app.check_update(&cc.egui_ctx);
         app.scan(&cc.egui_ctx);
         app.ensure_audio(&cc.egui_ctx);
@@ -2051,14 +2053,21 @@ impl App {
                 ui.horizontal(|ui| {
                     egui::ComboBox::from_id_salt("livefx").selected_text(LIVE_LOOKS[self.live_fx]).show_ui(ui, |ui| {
                         for (i, n) in LIVE_LOOKS.iter().enumerate() {
-                            ui.selectable_value(&mut self.live_fx, i, *n);
+                            if ui.selectable_value(&mut self.live_fx, i, *n).changed() {
+                                self.settings.live_look = n.to_string();
+                                self.settings_dirty = true;
+                            }
                         }
                     });
                     let name = if self.live_pal == 0 { "Rainbow" } else { show::PALETTES[self.live_pal - 1].0 };
                     egui::ComboBox::from_id_salt("livepal").selected_text(name).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.live_pal, 0, "Rainbow");
+                        let mut ch = ui.selectable_value(&mut self.live_pal, 0, "Rainbow").changed();
                         for (i, (n, _)) in show::PALETTES.iter().enumerate() {
-                            ui.selectable_value(&mut self.live_pal, i + 1, *n);
+                            ch |= ui.selectable_value(&mut self.live_pal, i + 1, *n).changed();
+                        }
+                        if ch {
+                            self.settings.live_pal = self.live_pal;
+                            self.settings_dirty = true;
                         }
                     });
                 });

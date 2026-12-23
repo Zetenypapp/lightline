@@ -127,11 +127,13 @@ pub struct Settings {
     pub smooth: f64, // 0..100, fade = smooth * 3 ms
     pub colours: Vec<(String, Vec<[u8; 3]>)>, // the user's own colour sets
     pub presets: Vec<Clip>,                   // saved clips, dragged back in from the library
+    pub live_look: String,                    // React page: the look and colour set last picked
+    pub live_pal: usize,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { names: HashMap::new(), lsegs: HashMap::new(), loff_ms: HashMap::new(), lsmooth: HashMap::new(), chain: vec![], autonext: false, shuffle: false, off_ms: 0.0, smooth: 40.0, colours: vec![], presets: vec![] }
+        Settings { names: HashMap::new(), lsegs: HashMap::new(), loff_ms: HashMap::new(), lsmooth: HashMap::new(), chain: vec![], autonext: false, shuffle: false, off_ms: 0.0, smooth: 40.0, colours: vec![], presets: vec![], live_look: String::new(), live_pal: 0 }
     }
 }
 
