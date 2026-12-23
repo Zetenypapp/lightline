@@ -528,7 +528,7 @@ fn pattern(c: &Clip, n: usize, t: f64, cx: &Ctx) -> Vec<Rgb> {
                 // each its own colour) starts in the middle and travels to both ends as it fades.
                 "Echo" => {
                     let d = if n == 1 { 0.0 } else { (x - 0.5).abs() * 2.0 };
-                    let at = t - d as f64 * 0.5;
+                    let at = t - d as f64 * 0.5 / c.speed.max(0.1); // Speed: how fast the ripples travel
                     let lv = [cx.kick(at).powf(0.6), cx.snare(at), cx.voice(at) * 0.7, cx.hats(at) * 0.8];
                     let fade = 1.0 - d * 0.6;
                     lv.iter().enumerate().fold(lvl(mix(a, b2, 0.5), 0.04), |o, (z, &l)| {
