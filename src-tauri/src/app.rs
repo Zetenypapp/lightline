@@ -465,7 +465,8 @@ impl App {
             dev: Some(d.id.clone()),
             muted: false,
             locked: false,
-            clips: vec![Clip { fx: LIVE_LOOKS[self.live_fx].into(), start: 0.0, len: 1e9, col, col2, pal: pal.clone(), rev: i % 2 == 1, ..Default::default() }],
+            // One colour at ~10 a second (ceiling lights): a smooth loudness fade suits it better than any look.
+            clips: vec![Clip { fx: if self.light_segs(d) == 1 { "Energy".into() } else { LIVE_LOOKS[self.live_fx].into() }, start: 0.0, len: 1e9, col, col2, pal: pal.clone(), rev: i % 2 == 1, ..Default::default() }],
         }).collect()
     }
 
