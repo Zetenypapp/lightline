@@ -53,8 +53,7 @@ const WHITE: [u8; 3] = [255, 255, 255];
 const BLACK: [u8; 3] = [0, 0, 0];
 
 fn clip(fx: &str, a: f64, b: f64, col: [u8; 3], col2: [u8; 3]) -> Clip {
-    // Effects that start at one end run out from the middle instead, so the whole strip is used.
-    let mirror = matches!(fx, "Bouncing ball" | "Kick chase" | "Pitch trail" | "Lead");
+    let mirror = crate::fx::starts_mirrored(fx);
     Clip { fx: fx.into(), start: a, len: (b - a).max(0.05), col, col2, bri: 100.0, speed: 1.0, rev: false, fin: 0.0, fout: 0.0, pal: vec![], mirror, ..Default::default() }
 }
 fn flash(at: f64, l: f64, col: [u8; 3]) -> Clip {

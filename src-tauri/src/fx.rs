@@ -26,6 +26,11 @@ pub const REACTIVE: [&str; 31] = [
     "Kick chase", "Pitch trail", "Split bands", "Tug of war", "Heat", "Full band", "Echo",
 ];
 
+/// Effects that start at one end: they run out from the middle by default (mirror), so the whole strip is used.
+pub fn starts_mirrored(fx: &str) -> bool {
+    matches!(fx, "Bouncing ball" | "Kick chase" | "Pitch trail" | "Lead")
+}
+
 /// Starting colours for effects that need specific ones.
 pub fn default_colors(fx: &str) -> Option<([u8; 3], [u8; 3])> {
     Some(match fx {

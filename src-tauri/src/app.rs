@@ -773,7 +773,7 @@ impl App {
         let h = (self.epoch.elapsed().as_nanos() % 360) as f32;
         let (col, col2) = fx::default_colors(fx).unwrap_or_else(|| (to_u8(fx::hsl(h, 85.0, 58.0)), to_u8(fx::hsl(h + 120.0, 85.0, 58.0))));
         let Some(lane) = self.lane_mut(ti) else { return };
-        lane.push(Clip { fx: fx.into(), start, len, col, col2, ..Default::default() });
+        lane.push(Clip { fx: fx.into(), start, len, col, col2, mirror: fx::starts_mirrored(fx), ..Default::default() });
         let ci = lane.len() - 1;
         (self.sel, self.ti) = (Some((ti, ci)), ti);
         self.multi.clear();
