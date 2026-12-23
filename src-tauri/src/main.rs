@@ -3,6 +3,7 @@
 mod analysis;
 mod app;
 mod audio;
+mod diag;
 mod fx;
 mod govee;
 mod lights;

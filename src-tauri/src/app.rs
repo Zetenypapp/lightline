@@ -44,7 +44,7 @@ const CHAIN: &str = "chain";
 /// Lights seen keeping up with 120 frames/s (H61F6 can't; unknown models get 30).
 const FAST_MEASURED: [&str; 1] = ["H619C"];
 
-#[derive(PartialEq, Clone, Copy)]
+#[derive(PartialEq, Clone, Copy, Debug)]
 enum Page {
     Home,
     Editor,
@@ -151,6 +151,7 @@ pub struct App {
     dirty: bool,
     settings_dirty: bool,
     last_save: Instant,
+    diag: crate::diag::State,
     no_save: bool,
     drag: Option<Drag>,
     undo: Vec<Vec<Scene>>,
@@ -215,6 +216,7 @@ impl App {
             dirty: false,
             settings_dirty: false,
             last_save: Instant::now(),
+            diag: crate::diag::start(),
             no_save,
             drag: None,
             undo: vec![],
@@ -932,6 +934,11 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if let Ok(mut d) = self.diag.try_lock() {
+            let live = self.live_in.as_ref().map(|l| format!("buf {} an {}/{}/{}", l.buf.lock().map_or(0, |b| b.len()), l.an.bands.len(), l.an.spec.len(), l.an.beats.len()));
+            let clips: usize = self.scenes.iter().map(|s| s.tracks.iter().map(|t| t.clips.len()).sum::<usize>()).sum();
+            *d = (format!("page {:?}, scenes {} ({clips} clips), undo {}, redo {}, playing {}, follow {}, live {live:?}", self.page, self.scenes.len(), self.undo.len(), self.redo.len(), self.playing, self.follow.as_ref().map_or("off".into(), |f| format!("scene {:?} synced {}", f.scene, f.synced.is_some()))), Instant::now());
+        }
         self.poll(&ctx);
         self.advance();
         self.next_in_playlist(&ctx);
