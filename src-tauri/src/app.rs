@@ -2300,12 +2300,16 @@ impl App {
             let mods = ui.input(|i| i.modifiers);
             for ti in 0..n_tracks {
                 let locked = self.sc().tracks.get(self.real_track(ti)).is_some_and(|t| t.locked);
+                let (level, levels) = stack(self.lane(ti));
                 for ci in 0..self.lane(ti).len() {
                     let Some(c) = self.lane(ti).get(ci).cloned() else { continue };
                     let row = match &self.drag { Some(d) if d.ti == ti && d.ci == ci => d.target, _ => ti };
+                    // Overlapping clips share the row's height in levels instead of covering each other.
+                    let h = (ROW_H - 8.0) / levels as f32;
+                    let top = rows_y + row as f32 * ROW_H + 4.0 + level.get(ci).copied().unwrap_or(0) as f32 * h;
                     let r = Rect::from_min_max(
-                        Pos2::new(x_of(c.start), rows_y + row as f32 * ROW_H + 4.0),
-                        Pos2::new(x_of(c.start + c.len).max(x_of(c.start) + 6.0), rows_y + row as f32 * ROW_H + ROW_H - 4.0),
+                        Pos2::new(x_of(c.start), top),
+                        Pos2::new(x_of(c.start + c.len).max(x_of(c.start) + 6.0), top + h - if levels > 1 { 1.0 } else { 0.0 }),
                     );
                     let resp = ui.interact(r, ui.scope_id().with(("clip", ti, ci)), if locked { Sense::click() } else { Sense::click_and_drag() });
                     let edge = !locked && resp.hover_pos().is_some_and(|hp| hp.x > r.right() - 8.0);
@@ -2549,6 +2553,21 @@ fn tile(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, payload: Drop, 
 }
 
 /// A clip on the timeline: coloured by kind, name in its header, its colours (or the clips inside) below.
+/// A level per clip so overlapping clips sit under each other (first free level, in start order), and how many levels.
+fn stack(clips: &[Clip]) -> (Vec<usize>, usize) {
+    let mut order: Vec<usize> = (0..clips.len()).collect();
+    order.sort_by(|&a, &b| clips[a].start.total_cmp(&clips[b].start));
+    let (mut level, mut ends) = (vec![0; clips.len()], Vec::<f64>::new());
+    for i in order {
+        let c = &clips[i];
+        let k = ends.iter().position(|&e| e <= c.start + 1e-9).unwrap_or(ends.len());
+        if k == ends.len() { ends.push(0.0) }
+        ends[k] = c.start + c.len;
+        level[i] = k;
+    }
+    (level, ends.len().max(1))
+}
+
 fn draw_clip(p: &egui::Painter, r: Rect, c: &Clip, picked: bool, x_of: impl Fn(f64) -> f32) {
     let compound = c.fx == COMPOUND;
     let kind = if compound { CMP_C } else if fx::REACTIVE.contains(&c.fx.as_str()) { REACT_C } else { PAT_C };
@@ -2823,4 +2842,13 @@ fn undo_steps_round_trip() {
         assert!(apply(&back, step(&b, &back)) == b, "redo restores");
     }
     assert_eq!(step(&a, &[sc("a"), sc("B"), sc("c")]).1.len(), 1, "only the changed scene is kept");
+}
+
+#[test]
+fn overlapping_clips_stack() {
+    let c = |start: f64, len: f64| Clip { start, len, ..Default::default() };
+    assert_eq!(stack(&[c(0.0, 2.0), c(2.0, 2.0)]), (vec![0, 0], 1), "touching clips share a level");
+    assert_eq!(stack(&[c(0.0, 4.0), c(1.0, 1.0), c(2.5, 1.0)]), (vec![0, 1, 1], 2));
+    assert_eq!(stack(&[c(5.0, 1.0), c(0.0, 9.0), c(5.5, 1.0)]), (vec![1, 0, 2], 3));
+    assert_eq!(stack(&[]), (vec![], 1));
 }
