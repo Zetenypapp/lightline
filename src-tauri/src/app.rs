@@ -2097,6 +2097,16 @@ impl App {
                 });
                 if let Some(l) = &self.live_in {
                     ui.label(RichText::new(format!("Listening · {} BPM", l.an.bpm)).color(ACCENT).small());
+                    // What it hears right now: the four sounds Full band and Echo light up.
+                    let (cx, t) = (Ctx { an: Some(&*l.an), bpm: l.an.bpm }, l.t0.elapsed().as_secs_f64());
+                    for (name, v) in [("Kick", cx.kick(t)), ("Snare", cx.snare(t)), ("Voice", cx.voice(t)), ("Hi-hats", cx.hats(t))] {
+                        ui.horizontal(|ui| {
+                            ui.add_sized([56.0, 14.0], egui::Label::new(RichText::new(name).color(MUTED).small()));
+                            let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
+                            ui.painter().rect_filled(r, 4, PANEL2);
+                            ui.painter().rect_filled(Rect::from_min_size(r.min, Vec2::new(r.width() * v.clamp(0.0, 1.0), r.height())), 4, ACCENT);
+                        });
+                    }
                 }
             });
             ui.add_space(12.0);

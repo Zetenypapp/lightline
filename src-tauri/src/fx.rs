@@ -114,17 +114,17 @@ impl Ctx<'_> {
     }
 
     /// Bass drum hits (43-115 Hz jumps), 0..1.
-    fn kick(&self, t: f64) -> f32 {
+    pub(crate) fn kick(&self, t: f64) -> f32 {
         self.at(t).map_or(0.0, |(a, f)| band_hit(a, f, 0..4))
     }
 
     /// Snare hits (about 1-3 kHz jumps), 0..1.
-    fn snare(&self, t: f64) -> f32 {
+    pub(crate) fn snare(&self, t: f64) -> f32 {
         self.at(t).map_or(0.0, |(a, f)| band_hit(a, f, 12..17))
     }
 
     /// Hi-hat / cymbal hits (the top bands), 0..1.
-    fn hats(&self, t: f64) -> f32 {
+    pub(crate) fn hats(&self, t: f64) -> f32 {
         self.at(t).map_or(0.0, |(a, f)| band_hit(a, f, 19..SPEC))
     }
 
@@ -152,7 +152,7 @@ impl Ctx<'_> {
     }
 
     /// Vocal-range loudness (about 400 Hz-1.7 kHz) over the last 0.1 s, 0..1.
-    fn voice(&self, t: f64) -> f32 {
+    pub(crate) fn voice(&self, t: f64) -> f32 {
         let Some((a, f)) = self.at(t) else { return 0.0 };
         let r = f.saturating_sub((0.1 * a.fps) as usize)..f + 1;
         let v = r.clone().map(|g| (9..15).map(|k| a.spec[g * SPEC + k] as f32).sum::<f32>() / 6.0 / 255.0).sum::<f32>() / r.len() as f32;
