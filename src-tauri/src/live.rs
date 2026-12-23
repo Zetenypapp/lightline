@@ -128,6 +128,12 @@ impl Live {
         if self.onset.len() < (4.0 * fps) as usize {
             return;
         }
+        // 3 s of silence: no beat to find; forget the old tempo, so the next song isn't folded into its octave.
+        let b = &self.an.bands;
+        if b[b.len().saturating_sub((3.0 * fps) as usize * 3)..].iter().all(|&v| v < 12) {
+            self.periods.clear();
+            return;
+        }
         let start = self.onset.len().saturating_sub(w);
         let on = analysis::normalize(&self.onset[start..]);
         let period = steady(&mut self.periods, slower_if_fast(&on, fps, analysis::tempo(&on, fps)));
@@ -227,6 +233,9 @@ mod tests {
         }
         assert!((l.an.bpm - 120.0).abs() < 3.0, "bpm {}", l.an.bpm);
         assert!(!l.an.bands.is_empty() && l.an.bands.len() / 3 == l.an.spec.len() / super::SPEC);
+        assert!(!l.periods.is_empty());
+        l.push(&vec![0.0; sr as usize * 4]);
+        assert!(l.periods.is_empty(), "4 s of silence forgets the tempo");
     }
 }
 
@@ -241,7 +250,8 @@ fn live_tempo_check() {
         std::thread::sleep(std::time::Duration::from_millis(100));
         l.push(&std::mem::take(&mut *buf.lock().unwrap()));
         if k % 20 == 19 {
-            println!("{:>3} s  {} BPM", (k + 1) / 10, l.an.bpm);
+            let loud = l.an.bands.iter().rev().take(300).max().copied().unwrap_or(0);
+            println!("{:>3} s  {} BPM  (loudest band {loud}, {} beats)", (k + 1) / 10, l.an.bpm, l.an.beats.len());
         }
     }
 }

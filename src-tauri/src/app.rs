@@ -505,12 +505,18 @@ impl App {
                 let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
                 let (b, l, st, lights) = (buf.clone(), latest.clone(), stop.clone(), self.lights.clone());
                 std::thread::spawn(move || {
+                    let mut last = Instant::now();
                     while !st.load(std::sync::atomic::Ordering::Relaxed) {
                         std::thread::sleep(Duration::from_millis(8));
-                        let samples = std::mem::take(&mut *b.lock().unwrap());
+                        let mut samples = std::mem::take(&mut *b.lock().unwrap());
                         if samples.is_empty() {
-                            continue;
+                            // Windows sends nothing while the PC is silent: feed that time in as silence.
+                            if last.elapsed() < Duration::from_millis(100) {
+                                continue;
+                            }
+                            samples = vec![0.0; (last.elapsed().as_secs_f64() * rate as f64) as usize];
                         }
+                        last = Instant::now();
                         live.push(&samples);
                         let an = Arc::new(live.an.clone());
                         *l.lock().unwrap() = an.clone();
@@ -2150,7 +2156,12 @@ impl App {
                     // Silence: no tempo to show (the beat finder still guesses one from noise).
                     let recent = &l.an.bands[l.an.bands.len().saturating_sub((3.0 * l.an.fps) as usize * 3)..];
                     let quiet = recent.iter().all(|&v| v < 12);
-                    ui.label(RichText::new(if quiet { "Listening · waiting for sound".to_string() } else { format!("Listening · {} BPM", l.an.bpm) }).color(ACCENT).small());
+                    let text = match () {
+                        _ if quiet => "Listening · waiting for sound".to_string(),
+                        _ if l.an.beats.is_empty() => "Listening · finding the beat".to_string(),
+                        _ => format!("Listening · {} BPM", l.an.bpm),
+                    };
+                    ui.label(RichText::new(text).color(ACCENT).small());
                     // What it hears right now: the four sounds Full band and Echo light up.
                     let (cx, t) = (Ctx { an: Some(&*l.an), bpm: l.an.bpm }, l.t0.elapsed().as_secs_f64());
                     for (name, v) in [("Kick", cx.kick(t)), ("Snare", cx.snare(t)), ("Voice", cx.voice(t)), ("Hi-hats", cx.hats(t))] {
