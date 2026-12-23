@@ -950,8 +950,10 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
+    /// Runs every frame, also while the window is minimised (ui() doesn't then): music, follow mode,
+    /// live audio and the lights keep going when Lightline is behind a game.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let ctx = ctx.clone();
         if let Ok(mut d) = self.diag.try_lock() {
             let live = self.live_in.as_ref().map(|l| format!("buf {} an {}/{}/{}", l.buf.lock().map_or(0, |b| b.len()), l.an.bands.len(), l.an.spec.len(), l.an.beats.len()));
             let clips: usize = self.scenes.iter().map(|s| s.tracks.iter().map(|t| t.clips.len()).sum::<usize>()).sum();
@@ -968,6 +970,19 @@ impl eframe::App for App {
         } else if self.scan_rx.is_some() || self.an_rx.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
+    }
+
+    // eframe 0.37 keeps every input event while the window is hidden, to hand them to the next drawn
+    // frame; behind a game for hours that list only grows. Old events are useless by then.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        let n = raw.events.len();
+        if n > 500 {
+            raw.events.drain(..n - 500);
+        }
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
 
         // Keyboard: space plays, Delete removes the selected clip.
         if !ctx.egui_wants_keyboard_input() && self.page != Page::Home {

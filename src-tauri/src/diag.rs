@@ -26,7 +26,7 @@ pub fn start() -> State {
             std::thread::sleep(Duration::from_secs(60));
             let (text, at) = s.lock().unwrap().clone();
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            let line = format!("{now} mem {} MB, window last drew {} s ago: {text}\n", mem_mb(), at.elapsed().as_secs());
+            let line = format!("{now} mem {} MB, app last ticked {} s ago: {text}\n", mem_mb(), at.elapsed().as_secs());
             if std::fs::metadata(&path).is_ok_and(|m| m.len() > 256 * 1024) {
                 let _ = std::fs::rename(&path, path.with_extension("old.log"));
             }

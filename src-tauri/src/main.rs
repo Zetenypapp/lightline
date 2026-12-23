@@ -39,8 +39,12 @@ fn icon() -> egui::IconData {
 fn main() -> eframe::Result {
     let player = audio::Player::start();
     let lights = lights::Lights::start(player.clone());
+    let mut vp = egui::ViewportBuilder::default().with_title("Lightline").with_inner_size([1280.0, 820.0]).with_min_inner_size([960.0, 640.0]).with_icon(icon());
+    if std::env::var_os("LIGHTLINE_SHOT").is_some() {
+        vp = vp.with_position([-20000.0, -20000.0]).with_active(false).with_taskbar(false); // test runs: off-screen, no focus
+    }
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("Lightline").with_inner_size([1280.0, 820.0]).with_min_inner_size([960.0, 640.0]).with_icon(icon()),
+        viewport: vp,
         ..Default::default()
     };
     eframe::run_native("Lightline", opts, Box::new(move |cc| Ok(Box::new(app::App::new(cc, player, lights)))))
