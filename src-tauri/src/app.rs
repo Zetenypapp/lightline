@@ -2138,7 +2138,10 @@ impl App {
                     });
                 });
                 if let Some(l) = &self.live_in {
-                    ui.label(RichText::new(format!("Listening · {} BPM", l.an.bpm)).color(ACCENT).small());
+                    // Silence: no tempo to show (the beat finder still guesses one from noise).
+                    let recent = &l.an.bands[l.an.bands.len().saturating_sub((3.0 * l.an.fps) as usize * 3)..];
+                    let quiet = recent.iter().all(|&v| v < 12);
+                    ui.label(RichText::new(if quiet { "Listening · waiting for sound".to_string() } else { format!("Listening · {} BPM", l.an.bpm) }).color(ACCENT).small());
                     // What it hears right now: the four sounds Full band and Echo light up.
                     let (cx, t) = (Ctx { an: Some(&*l.an), bpm: l.an.bpm }, l.t0.elapsed().as_secs_f64());
                     for (name, v) in [("Kick", cx.kick(t)), ("Snare", cx.snare(t)), ("Voice", cx.voice(t)), ("Hi-hats", cx.hats(t))] {
