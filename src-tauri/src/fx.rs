@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 pub type Rgb = [f32; 3];
 
-pub const EFFECTS: [&str; 61] = [
+pub const EFFECTS: [&str; 62] = [
     "Solid", "Gradient", "Chase", "Pulse", "Breathe", "Wave", "Comet", "Sparkle", "Fire", "Alternate", "Beat flash", "Strobe", "Rainbow",
     "Riser", "Converge", "Scanner", "Stack", "Heartbeat", "Colour jump",
     "Plasma", "Meteor shower", "Ping-pong", "Colour wipe", "Twinkle", "Police",
@@ -15,15 +15,15 @@ pub const EFFECTS: [&str; 61] = [
     "Ripple", "Hi-hats", "Glitch", "Snare", "Bass VU", "Drop flash", "Treble",
     "Fireworks", "Lightning", "EQ bars", "Bouncing ball", "Sparks", "Energy",
     "Vocal colour", "Drop countdown", "Bass wobble", "Clap",
-    "Kick chase", "Pitch trail", "Split bands", "Tug of war", "Heat", "Full band",
+    "Kick chase", "Pitch trail", "Split bands", "Tug of war", "Heat", "Full band", "Echo",
 ];
 
 /// Effects that follow the song itself (the rest are patterns timed to the beat).
-pub const REACTIVE: [&str; 30] = [
+pub const REACTIVE: [&str; 31] = [
     "Bass hit", "Spectrum", "Meter", "Visualizer", "Kick", "Voice", "Lead", "Ripple", "Hi-hats", "Glitch", "Snare", "Bass VU", "Drop flash", "Treble",
     "Fireworks", "Lightning", "EQ bars", "Bouncing ball", "Sparks", "Energy",
     "Vocal colour", "Drop countdown", "Bass wobble", "Clap",
-    "Kick chase", "Pitch trail", "Split bands", "Tug of war", "Heat", "Full band",
+    "Kick chase", "Pitch trail", "Split bands", "Tug of war", "Heat", "Full band", "Echo",
 ];
 
 /// Starting colours for effects that need specific ones.
@@ -47,7 +47,7 @@ pub fn default_colors(fx: &str) -> Option<([u8; 3], [u8; 3])> {
         "Candle" => ([0xff, 0x50, 0x00], [0xff, 0xc0, 0x50]),
         "Heat" => ([0x40, 0x00, 0xa0], [0xff, 0x30, 0x00]),
         "Tug of war" => ([0xff, 0x20, 0x40], [0x20, 0x80, 0xff]),
-        "Full band" => ([0xff, 0x20, 0x60], [0x20, 0xe0, 0xff]),
+        "Full band" | "Echo" => ([0xff, 0x20, 0x60], [0x20, 0xe0, 0xff]),
         _ => return None,
     })
 }
@@ -214,7 +214,7 @@ impl Ctx<'_> {
 }
 
 /// Effects coloured by the clip's colour list (rainbow when it is empty).
-pub const PALETTE_FX: [&str; 8] = ["Full band", "Spectrum", "Meter", "Visualizer", "Colour jump", "EQ bars", "Colour wipe", "Vocal colour"];
+pub const PALETTE_FX: [&str; 9] = ["Full band", "Echo", "Spectrum", "Meter", "Visualizer", "Colour jump", "EQ bars", "Colour wipe", "Vocal colour"];
 
 /// Colour at x (0..1) along the clip's colour list; empty list = rainbow.
 fn pal_at(pal: &[[u8; 3]], x: f32) -> Rgb {
@@ -524,6 +524,18 @@ fn pattern(c: &Clip, n: usize, t: f64, cx: &Ctx) -> Vec<Rgb> {
                     let on = if n == 1 { true } else if z == 3 { rnd(i as f64, (t * 16.0).floor()) < lv[3] as f64 } else { e <= lv[z] };
                     lvl(col, if on && lv[z] > 0.03 { 0.25 + 0.75 * lv[z] } else { 0.06 })
                 }
+                // The last half second, rippling out from the middle: each hit (kick, snare, voice, hi-hats,
+                // each its own colour) starts in the middle and travels to both ends as it fades.
+                "Echo" => {
+                    let d = if n == 1 { 0.0 } else { (x - 0.5).abs() * 2.0 };
+                    let at = t - d as f64 * 0.5;
+                    let lv = [cx.kick(at).powf(0.6), cx.snare(at), cx.voice(at) * 0.7, cx.hats(at) * 0.8];
+                    let fade = 1.0 - d * 0.6;
+                    lv.iter().enumerate().fold(lvl(mix(a, b2, 0.5), 0.04), |o, (z, &l)| {
+                        let col = if c.pal.is_empty() { mix(a, b2, z as f32 / 3.0) } else { pal_at(&c.pal, z as f32 / 3.0) };
+                        screen(Some(o), Some(lvl(col, l.powf(1.5) * fade))).unwrap()
+                    })
+                }
                 // Bass pushes in from the start, treble from the end.
                 "Tug of war" => {
                     let (lo, hi) = (cx.band(t, 0), cx.band(t, 2));
@@ -724,6 +736,15 @@ mod tests {
     }
 
     #[test]
+    fn echo_uses_the_whole_strip() {
+        let cx = Ctx { an: None, bpm: 120.0 };
+        let c = Clip { fx: "Echo".into(), start: 0.0, len: 10.0, col: [255, 0, 0], col2: [0, 0, 255], ..Default::default() };
+        let out = pattern(&c, 40, 1.0, &cx);
+        assert!(out.iter().all(|o| o.iter().sum::<f32>() > 0.0), "dim glow everywhere, even without a song");
+        assert_eq!(out[0], out[39], "mirrored");
+    }
+
+    #[test]
     fn compound_plays_what_is_inside() {
         let cx = Ctx { an: None, bpm: 120.0 };
         let red = Clip { fx: "Solid".into(), start: 2.0, len: 1.0, col: [255, 0, 0], ..Default::default() };
@@ -845,3 +866,4 @@ fn light_on_song() {
         t += 0.1;
     }
 }
+

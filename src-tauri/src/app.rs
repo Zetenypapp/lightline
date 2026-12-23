@@ -141,7 +141,7 @@ impl std::ops::Drop for LiveIn {
     }
 }
 
-const LIVE_LOOKS: [&str; 11] = ["Full band", "Visualizer", "Spectrum", "Ripple", "Kick", "Bass VU", "Meter", "Hi-hats", "Glitch", "Snare", "Voice"];
+const LIVE_LOOKS: [&str; 12] = ["Full band", "Echo", "Visualizer", "Spectrum", "Ripple", "Kick", "Bass VU", "Meter", "Hi-hats", "Glitch", "Snare", "Voice"];
 
 pub struct App {
     player: Arc<Player>,
