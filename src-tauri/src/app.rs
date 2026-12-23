@@ -189,6 +189,7 @@ pub struct App {
     multi: Vec<usize>,              // more selected clips, on the selected clip's row (Ctrl+click)
     fit_to: Option<(f64, f64)>,     // zoom the timeline to this (start, length) next frame
     confirm_del: Option<usize>, // scene waiting for a second click on Delete
+    scene_filter: String, // Home: search box over the scenes
     thumbs: std::collections::HashMap<(String, usize, u64), Vec<Option<Rgb>>>, // Home: scene overviews
     live_in: Option<LiveIn>,
     ended: bool, // the scene just played to its end
@@ -255,6 +256,7 @@ impl App {
             multi: vec![],
             fit_to: None,
             confirm_del: None,
+            scene_filter: String::new(),
             thumbs: Default::default(),
             live_in: None,
             ended: false,
@@ -1204,11 +1206,19 @@ impl App {
                     }
                 });
                 ui.add_space(16.0);
-                ui.label(RichText::new("Scenes").color(MUTED).strong());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Scenes").color(MUTED).strong());
+                    ui.add(egui::TextEdit::singleline(&mut self.scene_filter).hint_text("Search scenes").desired_width(220.0));
+                });
+                let words: Vec<String> = self.scene_filter.to_lowercase().split_whitespace().map(String::from).collect();
+                let shown: Vec<usize> = (0..self.scenes.len()).filter(|&i| {
+                    let name = self.scenes[i].name.to_lowercase();
+                    words.iter().all(|w| name.contains(w.as_str()))
+                }).collect();
                 // Cards in rows that fit the window (egui doesn't wrap frames on its own).
                 let gap = ui.spacing().item_spacing.x;
                 let per_row = (((ui.available_width() + gap) / (290.0 + gap)) as usize).max(1); // card + Copy/Delete buttons
-                let total = self.scenes.len() + 1;
+                let total = shown.len() + 1;
                 for row in 0..total.div_ceil(per_row) {
                 ui.horizontal(|ui| {
                 for item in row * per_row..((row + 1) * per_row).min(total) {
@@ -1231,7 +1241,7 @@ impl App {
                         self.open(&ctx, n - 1, Page::Editor);
                     }
                     } else {
-                        let i = item - 1;
+                        let i = shown[item - 1];
                         card(ui, |ui| {
                             let s = &self.scenes[i];
                             let key = (s.name.clone(), s.tracks.iter().map(|t| t.clips.len()).sum(), s.len.to_bits());
