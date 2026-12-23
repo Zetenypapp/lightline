@@ -189,7 +189,7 @@ pub struct App {
     multi: Vec<usize>,              // more selected clips, on the selected clip's row (Ctrl+click)
     fit_to: Option<(f64, f64)>,     // zoom the timeline to this (start, length) next frame
     confirm_del: Option<usize>, // scene waiting for a second click on Delete
-    scene_filter: String, // Home: search box over the scenes
+    scene_filter: String, // Home and Live: search box over the scenes
     thumbs: std::collections::HashMap<(String, usize, u64), Vec<Option<Rgb>>>, // Home: scene overviews
     live_in: Option<LiveIn>,
     ended: bool, // the scene just played to its end
@@ -435,6 +435,15 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Scenes whose name has every word typed in the search box (Home and Live share it).
+    fn filtered(&self) -> Vec<usize> {
+        let words: Vec<String> = self.scene_filter.to_lowercase().split_whitespace().map(String::from).collect();
+        (0..self.scenes.len()).filter(|&i| {
+            let name = self.scenes[i].name.to_lowercase();
+            words.iter().all(|w| name.contains(w.as_str()))
+        }).collect()
     }
 
     /// Saves changes at most every 0.4 s (or right away with `now`, on exit).
@@ -1221,11 +1230,7 @@ impl App {
                     ui.label(RichText::new("Scenes").color(MUTED).strong());
                     ui.add(egui::TextEdit::singleline(&mut self.scene_filter).hint_text("🔍 Search scenes").background_color(PANEL2).desired_width(220.0));
                 });
-                let words: Vec<String> = self.scene_filter.to_lowercase().split_whitespace().map(String::from).collect();
-                let shown: Vec<usize> = (0..self.scenes.len()).filter(|&i| {
-                    let name = self.scenes[i].name.to_lowercase();
-                    words.iter().all(|w| name.contains(w.as_str()))
-                }).collect();
+                let shown = self.filtered();
                 // Cards in rows that fit the window (egui doesn't wrap frames on its own).
                 let gap = ui.spacing().item_spacing.x;
                 let per_row = (((ui.available_width() + gap) / (290.0 + gap)) as usize).max(1); // card + Copy/Delete buttons
@@ -2012,8 +2017,9 @@ impl App {
                     self.settings_dirty |= ui.checkbox(&mut self.settings.autonext, "Play next automatically").changed();
                     self.settings_dirty |= ui.checkbox(&mut self.settings.shuffle, "Shuffle").changed();
                 });
+                ui.add(egui::TextEdit::singleline(&mut self.scene_filter).hint_text("🔍 Search scenes").background_color(PANEL2).desired_width(f32::INFINITY));
                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                    for i in 0..self.scenes.len() {
+                    for i in self.filtered() {
                         let label = format!("{}   {}", self.scenes[i].name, fmt(self.scenes[i].len));
                         if ui.add_sized([ui.available_width(), 36.0], egui::Button::selectable(i == self.cur, label)).clicked() {
                             self.open(&ctx, i, Page::Live);
